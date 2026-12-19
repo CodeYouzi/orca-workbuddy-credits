@@ -123,6 +123,11 @@ test('performCheckin treats code 0 as success and code 10001 as already checked 
     assert.equal(ok.streakDays, 2)
     assert.equal(fetcher.calls[0].url, `${CHECKIN_ORIGIN}/v2/billing/meter/daily-checkin`)
 
+    reply = { body: { code: 0, msg: 'OK', data: { success: true, credit: 100, streak_days: 2 } } }
+    const genericAck = await performCheckin(AUTH)
+    assert.equal(genericAck.success, true)
+    assert.equal(genericAck.message, null)
+
     reply = { body: { code: 10001, msg: '今天已签到，请明天再来' } }
     const already = await performCheckin(AUTH)
     assert.equal(already.success, false)

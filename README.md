@@ -19,7 +19,7 @@
 在 Orca 插件市场搜索「WorkBuddy 积分」安装，或执行：
 
 ```bash
-orca plugin install CodeYouzi/orca-workbuddy-credits@v0.7.12
+orca plugin install CodeYouzi/orca-workbuddy-credits@v0.7.13
 ```
 
 要求 Orca `>= 1.4.300`，仅支持桌面端。

@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "workbuddy-credits",
   "name": "WorkBuddy 积分",
-  "version": "0.7.12",
+  "version": "0.7.13",
   "description": "在 Orca 底部状态栏实时查看 WorkBuddy 剩余积分、剩余比例与今日签到状态。右侧面板提供积分概览、消耗明细、每日签到、自动刷新和浏览器 OAuth 登录，可选开启每日自动签到。",
   "cover": {
     "path": "assets/cover.png",

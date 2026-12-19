@@ -21,7 +21,7 @@ test('status bar shows the WorkBuddy cat icon and remaining credits; clicking op
       dailyCheckinCalls += 1
       checkedIn = true
       streakDays = 3
-      return { body: { code: 0, data: { credit: 100, streak_days: 3 } } }
+      return { body: { code: 0, msg: 'OK', data: { success: true, credit: 100, streak_days: 3 } } }
     }
     throw new Error(`unexpected url: ${url}`)
   })
@@ -74,6 +74,7 @@ test('status bar shows the WorkBuddy cat icon and remaining credits; clicking op
     const checkin = await worker.command('workbuddy.checkin')
     assert.equal(checkin, '签到成功 +100 积分（连续 3 天）')
     assert.equal(dailyCheckinCalls, 1)
+    assert.equal((host.data().storage.checkin as Record<string, unknown>).lastMessage, '签到成功 +100 积分')
     assert.equal(lastStatusBar(host).text, '🐱 1,334.5')
     assert.equal(lastStatusBar(host).tooltip, 'WorkBuddy · 剩余 1,334.5 积分（67%） · 今日已签到')
     assert.ok(host.data().storage.checkin, 'check-in state was persisted')

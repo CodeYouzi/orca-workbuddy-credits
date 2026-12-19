@@ -475,7 +475,7 @@ function LoggedInView({ view }: { view: StatusView }) {
               <Button variant="ghost" size="xs" onPress={syncCheckin} disabled={Boolean(currentBusy)}>同步状态</Button>
             ) : null}
           </Row>
-          {checkin.lastMessage && checkin.lastMessage !== '今日已签到' && !read(notice) ? (
+          {checkin.lastMessage && checkin.lastMessage !== '今日已签到' && !checkin.todayCheckedIn && !read(notice) ? (
             <Text size="xs" tone={checkin.lastSuccess ? 'success' : 'warning'}>{checkin.lastMessage}</Text>
           ) : null}
           {showPlan ? (

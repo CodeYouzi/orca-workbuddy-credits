@@ -101,6 +101,13 @@ function apiMessage(body: unknown): string | null {
   return nonEmptyString(record.message) ?? nonEmptyString(record.msg) ?? nonEmptyString(record.error)
 }
 
+function meaningfulMessage(value: string | null): string | null {
+  if (!value) return null
+  const trimmed = value.trim()
+  if (!trimmed || /^(ok|success|successful|succeeded|操作成功|成功)$/i.test(trimmed)) return null
+  return trimmed
+}
+
 type JsonResponse = { status: number; body: unknown }
 
 class CancelledRequest extends WorkbuddyError {}
@@ -584,10 +591,10 @@ export async function performCheckin(ctx: AuthContext): Promise<CheckinResult> {
   const success = 'success' in data ? jsonBool(data.success) === true
     : jsonInt(data.credit ?? data.today_credit ?? data.todayCredit) != null ||
       jsonInt(data.streak_days ?? data.streakDays) != null
-  const detailMessage = stringField(data, ['message'])
+  const detailMessage = meaningfulMessage(stringField(data, ['message']))
   return {
     success,
-    message: detailMessage ?? message,
+    message: detailMessage ?? meaningfulMessage(message),
     credit: jsonInt(data.credit ?? data.today_credit ?? data.todayCredit),
     streakDays: jsonInt(data.streak_days ?? data.streakDays),
     isStreakDay: jsonBool(data.is_streak_day ?? data.isStreakDay),
