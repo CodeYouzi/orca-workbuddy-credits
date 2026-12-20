@@ -19,7 +19,7 @@
 在 Orca 插件市场搜索「WorkBuddy 积分」安装，或执行：
 
 ```bash
-orca plugin install CodeYouzi/orca-workbuddy-credits@v0.7.13
+orca plugin install CodeYouzi/orca-workbuddy-credits@v0.7.14
 ```
 
 要求 Orca `>= 1.4.300`，仅支持桌面端。
@@ -47,3 +47,7 @@ orca plugin install CodeYouzi/orca-workbuddy-credits@v0.7.13
 - 插件通过 WorkBuddy 客户端接口获取积分与签到信息，WorkBuddy 升级后接口可能变化。
 - 自动签到仅在 Orca 运行期间生效；Orca 启动较晚时会在当天补签。
 - 登录凭据仅保存在 Orca 本地加密存储中。
+
+## 许可证
+
+MIT
