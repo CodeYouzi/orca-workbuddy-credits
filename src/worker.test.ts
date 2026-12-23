@@ -35,13 +35,13 @@ test('status bar shows the WorkBuddy cat icon and remaining credits; clicking op
     const worker = await mountWorker(main, { host })
 
     // The first quota refresh runs in the background right after activation.
-    await waitFor(() => statusBarUpdates(host).some((call) => call.text === '🐱 1,234.5'))
+    await waitFor(() => statusBarUpdates(host).some((call) => call.text === '🐱 1,234.5 · 未签到'))
     const last = lastStatusBar(host)
     assert.equal(last.id, 'credits')
     assert.equal(last.tone, 'neutral')
-    assert.equal(last.text, '🐱 1,234.5')
+    assert.equal(last.text, '🐱 1,234.5 · 未签到')
     assert.equal(last.icon, undefined)
-    assert.equal(last.tooltip, 'WorkBuddy · 剩余 1,234.5 积分（62%）')
+    assert.equal(last.tooltip, 'WorkBuddy · 剩余 1,234.5 积分（62%） · 今日未签到')
 
     // The gateway request carried the expected auth headers and body.
     const quotaCall = fetcher.calls.find((call) => call.url.endsWith('/get-user-resource'))
@@ -63,12 +63,12 @@ test('status bar shows the WorkBuddy cat icon and remaining credits; clicking op
     const opened = await worker.command('workbuddy.openPanel')
     assert.equal(opened, '已打开右侧 WorkBuddy 积分面板')
     assert.equal(fetcher.calls.some((call) => call.url.includes('/auth/state')), false)
-    assert.equal(lastStatusBar(host).text, '🐱 1,234.5')
+    assert.equal(lastStatusBar(host).text, '🐱 1,234.5 · 未签到')
 
     // Command palette refresh.
     const refreshed = await worker.command('workbuddy.refresh')
-    assert.equal(refreshed, 'WorkBuddy 剩余 1,334.5 积分')
-    assert.equal(lastStatusBar(host).text, '🐱 1,334.5')
+    assert.equal(refreshed, 'WorkBuddy 剩余 1,334.5 积分 · 今日未签到')
+    assert.equal(lastStatusBar(host).text, '🐱 1,334.5 · 未签到')
 
     // Command palette check-in signs in once and refreshes the balance.
     const checkin = await worker.command('workbuddy.checkin')
@@ -186,7 +186,7 @@ test('explicit login command starts browser OAuth, stores tokens and shows the b
     const stateHeaders = stateCall.init?.headers as Record<string, string>
     assert.equal(stateHeaders['X-No-Authorization'], 'true')
 
-    assert.equal(await worker.command('workbuddy.status'), 'WorkBuddy 剩余 321 积分')
+    assert.equal(await worker.command('workbuddy.status'), 'WorkBuddy 剩余 321 积分 · 今日已签到')
     assert.ok(worker.posts.some((post) => post.event === 'status.changed'))
     assert.ok(worker.posts.some((post) => post.event === 'login.changed' && (post.payload as { state?: string }).state === 'success'))
     assert.deepEqual(worker.refusals, [])
@@ -255,11 +255,11 @@ test('panel requests: status, refresh, check-in, token login and logout', async 
     assert.equal(loggedIn.account.nickname, 'Trinity')
     assert.equal(loggedIn.quota.left, 88)
     assert.equal(host.data().secrets.access_token, 'tok-pasted')
-    assert.equal(lastStatusBar(host).text, '🐱 88')
+    assert.equal(lastStatusBar(host).text, '🐱 88 · 未签到')
 
     const refreshed = await worker.request('quota.refresh')
     assert.equal(refreshed.quota.left, 188)
-    assert.equal(lastStatusBar(host).text, '🐱 188')
+    assert.equal(lastStatusBar(host).text, '🐱 188 · 未签到')
 
     const { outcome, status } = await worker.request('checkin.run')
     assert.equal(outcome.kind, 'success')

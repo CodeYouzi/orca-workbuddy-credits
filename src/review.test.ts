@@ -66,7 +66,7 @@ test('review05 switching accounts via browser cannot inherit balance or checkin 
     await w.command('workbuddy.login')
     await waitFor(() => h.data().storage.account?.uid === 'B' && !!h.data().storage.quota?.error)
     const s = await w.request('account.status')
-    assert.deepEqual([s.account.uid, s.quota.left, s.checkin.todayCheckedIn], ['B', null, null])
+    assert.deepEqual([s.account.uid, s.quota.left, s.checkin.todayCheckedIn], ['B', null, false])
   }, { ...initial, checkin: { todayCheckedIn: true, checkedDate: day() } })
 })
 
@@ -81,12 +81,12 @@ test('review06 changed checkin hour must replace an earlier cached schedule', as
     static now() { return now; }
   } as any
   try {
-    await useWorker(url => ({ body: url.includes('checkin') ? checked : quotaBody(100) }), async (w, h) => {
+    await useWorker(url => ({ body: url.includes('checkin') ? notChecked : quotaBody(100) }), async (w, h) => {
       await waitFor(() => h.data().storage.checkin?.scheduleMinute != null)
       await w.request('settings.update', { key: 'checkinHour', value: 18 })
       storage = structuredClone(h.data().storage)
     }, initial, { autoCheckin: true, checkinHour: 8 })
-    await useWorker(url => ({ body: url.includes('checkin') ? checked : quotaBody(100) }), async (w, h) => {
+    await useWorker(url => ({ body: url.includes('checkin') ? notChecked : quotaBody(100) }), async (w, h) => {
       await w.request('quota.refresh')
       const s = await w.request('account.status')
       assert.ok(s.checkin.scheduledMinute >= 1080 && s.checkin.scheduledMinute < 1110, JSON.stringify(s.checkin))
@@ -193,29 +193,33 @@ async function withClock(action: (advance: (minutes: number) => Promise<void>) =
 
 test('control A default timing, disabled checkin, change refresh interval in running worker', async () => {
   await withClock(async (advance) => {
-    await useWorker(() => ({ body: quotaBody(150) }), async (w, h, f) => {
+    await useWorker(url => ({ body: url.includes('checkin') ? checked : quotaBody(150) }), async (w, h, f) => {
+      const quotaCalls = () => f.calls.filter((c: any) => c.url.endsWith('get-user-resource')).length
       await advance(9)
-      assert.equal(f.calls.length, 1)
+      assert.equal(quotaCalls(), 1)
       await advance(1)
-      assert.equal(f.calls.length, 2)
+      assert.equal(quotaCalls(), 2)
       await w.request('settings.update', { key: 'refreshMinutes', value: 3 })
       await advance(2)
-      assert.equal(f.calls.length, 2)
+      assert.equal(quotaCalls(), 2)
       await advance(1)
-      assert.equal(f.calls.length, 3)
-      assert.ok(f.calls.every((c: any) => c.url.endsWith('get-user-resource')))
+      assert.equal(quotaCalls(), 3)
     })
   })
 })
 
 test('control B startup catch-up, 5-minute retry and same-day suppression', async () => {
   let daily = 0
+  let signedNow = false
   await withClock(async (advance) => {
     await useWorker(url => {
-      if (url.includes('daily-checkin'))
-        return ++daily === 1 ? { status: 503, body: {} } : { body: { code: 0, data: { credit: 30 } } }
+      if (url.includes('daily-checkin')) {
+        const first = ++daily === 1
+        if (!first) signedNow = true
+        return first ? { status: 503, body: {} } : { body: { code: 0, data: { credit: 30 } } }
+      }
       if (url.includes('checkin'))
-        return { body: notChecked }
+        return { body: signedNow ? checked : notChecked }
       return { body: quotaBody(100) }
     }, async (w, h) => {
       assert.equal(daily, 1)
@@ -235,26 +239,29 @@ test('control C quota 401 renew and retry once with rotated tokens', async () =>
     if (url.includes('token/refresh'))
       return { body: { code: 0, data: { accessToken: 'mock-fresh', refreshToken: 'mock-rotated' } } }
     if ((init?.headers as any).Authorization === 'Bearer mock-fresh')
-      return { body: quotaBody(150) }
+      return { body: url.includes('checkin') ? notChecked : quotaBody(150) }
     return { status: 401, body: {} }
   }, async (w, h, f) => {
     assert.equal((await w.request('account.status')).quota.left, 150)
-    assert.equal(f.calls.length, 3)
+    assert.equal(f.calls.filter((call: any) => call.url.endsWith('get-user-resource')).length, 2)
+    assert.equal(f.calls.length, 4)
     assert.equal(h.data().secrets.refresh_token, 'mock-rotated')
   }, initial, {}, { ...secrets, refresh_token: 'mock-refresh' })
 })
 
 test('a midnight tick clears yesterday even with automatic check-in off', async () => {
+  let checkinCalls = 0
   await withClock(async advance => {
-    await useWorker(url => ({ body: url.includes('checkin') ? checked : quotaBody(60) }), async (w,h,f) => {
+    await useWorker(url => ({ body: url.includes('checkin') ? (++checkinCalls <= 2 ? checked : notChecked) : quotaBody(60) }), async (w,h,f) => {
       const signed = await w.request('checkin.sync')
       assert.equal(signed.checkin.todayCheckedIn, true)
       assert.ok(String(lastStatusBar(h).tooltip).includes('今日已签到'))
       await advance(12 * 60)
       const today = await w.request('account.status')
-      assert.equal(today.checkin.todayCheckedIn, null)
+      assert.equal(today.checkin.todayCheckedIn, false)
       assert.equal(today.checkin.lastMessage, null)
       assert.ok(!String(lastStatusBar(h).tooltip).includes('今日已签到'))
+      assert.ok(String(lastStatusBar(h).tooltip).includes('今日未签到'))
       assert.equal(f.calls.filter((call: any) => call.url.endsWith('daily-checkin')).length, 0)
     })
   })
@@ -273,7 +280,8 @@ test('renew on status 401, rotate credentials once, never submit during read-onl
     assert.equal(snapshot.checkin.todayCheckedIn, false)
     assert.equal(lastStatusBar(h).tooltip, 'WorkBuddy · 剩余 150 积分（8%） · 今日未签到')
     assert.equal(h.data().secrets.access_token, 'renewed')
-    assert.equal(f.calls.length, 4)
+    assert.equal(f.calls.filter((call: any) => call.url.endsWith('/token/refresh')).length, 1)
+    assert.equal(f.calls.length, 5)
     assert.ok(!f.calls.some((call: any) => call.url.endsWith('daily-checkin')))
   }, initial, {}, {...secrets, refresh_token:'valid'})
 })
@@ -285,10 +293,12 @@ test('status bar stays compact without losing tiny or unknown balances', async (
     { CycleRemainCapacity: 0, CycleTotalCapacity: 3537 },
     { CycleRemainCapacity: 88.5 }
   ]
-  await useWorker(() => ({body: {code: 0, data: {resourceSummary: {Packages: [values.shift()]}}}}), async (w,h) => {
+  await useWorker(url => url.includes('checkin')
+    ? {body: checked}
+    : {body: {code: 0, data: {resourceSummary: {Packages: [values.shift()]}}}}, async (w,h) => {
     const first = lastStatusBar(h)
     assert.equal(first.text, '🐱 2,002.69')
-    assert.equal(first.tooltip, 'WorkBuddy · 剩余 2,002.69 积分（57%）')
+    assert.equal(first.tooltip, 'WorkBuddy · 剩余 2,002.69 积分（57%） · 今日已签到')
     await w.request('quota.refresh')
     assert.equal(lastStatusBar(h).text, '🐱 0.01')
     assert.equal(lastStatusBar(h).tone, 'danger')
@@ -302,13 +312,13 @@ test('status bar stays compact without losing tiny or unknown balances', async (
 
 test('gateway 403 leaves a clearly labeled cache without a renewal loop', async () => {
   let n = 0
-  await useWorker(() => ++n === 1 ? {body:quotaBody(150)} : {status:403,body:{}}, async (w,h) => {
+  await useWorker(url => url.includes('checkin') ? {body:checked} : (++n === 1 ? {body:quotaBody(150)} : {status:403,body:{}}), async (w,h) => {
     const snapshot = await w.request('quota.refresh')
     assert.equal(n,2)
     assert.equal(snapshot.quota.left,150)
     assert.equal(snapshot.quota.needsLogin,false)
     assert.equal(lastStatusBar(h).text, '🐱 150 · 缓存')
-    assert.equal(lastStatusBar(h).tooltip, 'WorkBuddy · 剩余 150 积分（8%，缓存）')
+    assert.equal(lastStatusBar(h).tooltip, 'WorkBuddy · 剩余 150 积分（8%，缓存） · 今日已签到')
     assert.equal(lastStatusBar(h).tone,'warning')
   }, initial, {}, {...secrets,refresh_token:'valid'})
 })
@@ -361,9 +371,9 @@ test('owner includes enterprise; a different enterprise cannot reuse the same ui
 })
 
 test('concurrent manual refreshes share a single request',async () => {
-  await useWorker(() => ({ body:quotaBody(100) }),async(w,h,f) => {
+  await useWorker(url => ({ body: url.includes('checkin') ? checked : quotaBody(100) }),async(w,h,f) => {
     await Promise.all([w.request('quota.refresh'), w.request('quota.refresh'), w.command('workbuddy.refresh')])
-    assert.equal(f.calls.length,2)
+    assert.equal(f.calls.filter((call: any) => call.url.endsWith('get-user-resource')).length,2)
   })
 })
 

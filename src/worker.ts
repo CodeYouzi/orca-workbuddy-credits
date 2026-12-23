@@ -40,6 +40,7 @@ const STATUS_ITEM_ID = 'credits'
 const PANEL_ID = 'workbuddy-credits'
 const WB_ICON = '🐱'
 const TICK_MS = 30_000
+const CHECKIN_STATUS_TTL_MS = 60_000
 const LOGIN_POLL_MS = 1_500
 const LOGIN_TIMEOUT_MS = 600_000
 const TOKEN_REFRESH_MARGIN_MS = 5 * 60_000
@@ -102,6 +103,7 @@ let loginGeneration = 0
 let loggingOut = false
 let pendingRefresh: Promise<StatusView> | null = null
 let lastStatusSync = 0
+let lastStatusAttempt = 0
 let cachedCli: string | null = null
 let cachedPluginKey: string | null = null
 
@@ -389,9 +391,11 @@ function statusBarText(): string {
   if (quota.needsLogin) return withIcon('需登录')
   let text: string
   if (quota.unlimited) text = '∞'
-  else if (quota.left == null) return withIcon(quota.error ? '--' : '…')
+  else if (quota.left == null) text = quota.error ? '--' : '…'
   else text = formatCredits(quota.left)
-  return withIcon(quota.error ? `${text} · 缓存` : text)
+  const cached = quota.error ? ' · 缓存' : ''
+  const pendingCheckin = checkin.todayCheckedIn === false ? ' · 未签到' : ''
+  return withIcon(`${text}${cached}${pendingCheckin}`)
 }
 
 function statusBarTone(): 'neutral' | 'accent' | 'warning' | 'danger' {
@@ -755,6 +759,7 @@ function rollDay(): boolean {
   if (checkin.stateDate === day) return false
   checkin = emptyCheckin()
   lastStatusSync = 0
+  lastStatusAttempt = 0
   return true
 }
 
@@ -859,6 +864,24 @@ async function syncCheckin(): Promise<StatusView> {
   await persistCheckin()
   await publish()
   return statusView()
+}
+
+// Keeps the status bar's check-in marker accurate across launches and day changes
+// without surfacing read failures as quota or login errors.
+async function refreshCheckinStatusIfStale(): Promise<boolean> {
+  if (!accessToken || loggingOut || stopped || pendingLogin || quota.needsLogin || !ownerKey()) return false
+  const now = Date.now()
+  if (now - lastStatusSync < CHECKIN_STATUS_TTL_MS) return false
+  if (now - lastStatusAttempt < CHECKIN_STATUS_TTL_MS) return false
+  lastStatusAttempt = now
+  try {
+    await readToday()
+    await persistCheckin()
+    return true
+  } catch (error) {
+    if (!(error instanceof AuthError)) log(`checkin status refresh failed: ${errorMessage(error)}`)
+    return false
+  }
 }
 
 async function checkinTask(force: boolean): Promise<CheckinOutcome> {
@@ -1000,6 +1023,7 @@ async function commitLogin(next: AccountRecord, token: TokenSet, nextQuota: Quot
   account = next
   quota = nextQuota
   lastStatusSync = 0
+  lastStatusAttempt = 0
   if (!sameAccount) checkin = emptyCheckin()
   rollDay()
   lastRefreshAttempt = Date.now()
@@ -1110,6 +1134,8 @@ async function loginWithToken(rawToken: string, generation: number): Promise<Sta
     freshQuota(body), '已使用 Token 登录'
   )
   await maybeAutoCheckin()
+  await refreshCheckinStatusIfStale()
+  await publish()
   return statusView()
 }
 
@@ -1129,6 +1155,7 @@ async function logout(): Promise<StatusView> {
   checkin = emptyCheckin()
   lastRefreshAttempt = 0
   lastStatusSync = 0
+  lastStatusAttempt = 0
   const results = api ? await Promise.allSettled([
     api.secrets.delete('access_token'), api.secrets.delete('refresh_token'),
     api.storage.delete('account'), api.storage.delete('quota'), api.storage.delete('checkin')
@@ -1150,6 +1177,7 @@ async function logout(): Promise<StatusView> {
 async function refreshQuiet(): Promise<void> {
   lastRefreshAttempt = Date.now()
   await loadQuotaSafe()
+  await refreshCheckinStatusIfStale()
   await publish()
 }
 
@@ -1168,14 +1196,14 @@ async function tick(): Promise<void> {
   await enqueue(async () => {
     if (stopped) return
     if (!accessToken || loggingOut) return
-    if (rollDay()) {
-      await persistCheckin()
-      await publish()
-    }
+    const rolled = rollDay()
+    if (rolled) await persistCheckin()
     if (Date.now() - lastRefreshAttempt >= settings.refreshMinutes * 60_000) {
       await refreshQuiet()
     }
     await maybeAutoCheckin()
+    const synced = await refreshCheckinStatusIfStale()
+    if (rolled || synced) await publish()
   })
 }
 
@@ -1335,6 +1363,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   loggingOut = false
   pendingRefresh = null
   lastStatusSync = 0
+  lastStatusAttempt = 0
   if (tickTimer) {
     clearInterval(tickTimer)
     tickTimer = null
@@ -1375,8 +1404,9 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       void enqueue(async () => {
         lastRefreshAttempt = Date.now()
         await loadQuotaSafe()
-        await publish()
         await maybeAutoCheckin()
+        await refreshCheckinStatusIfStale()
+        await publish()
       }).catch((error) => log(`initial refresh failed: ${errorMessage(error)}`))
     }
   } catch (error) {
