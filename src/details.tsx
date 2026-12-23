@@ -1,6 +1,6 @@
 import {
   atom, Box, Button, Callout, IconButton, plugin, read,
-  Row, Separator, set, Skeleton, Stack, Tab, Tabs, Text
+  Row, Separator, set, Skeleton, Stack, Text, Toolbar
 } from 'orca'
 import { EXPIRY_WINDOW_MS } from './types'
 import type { CreditGroup, StatusView, UsageRecord } from './types'
@@ -207,21 +207,30 @@ function UsageList() {
   )
 }
 
+function SectionTab({ active, label, onPress }: { active: boolean; label: string; onPress: () => void }) {
+  return (
+    <Box background={active ? 'muted' : 'none'} radius="md" height={30}>
+      <Button size="sm" variant="ghost" onPress={onPress}>{label}</Button>
+    </Box>
+  )
+}
+
 export function Details({ view }: { view: StatusView }) {
   const active = read(section)
+  const switchTo = (value: string) => {
+    if (value === active) return
+    set(section, value)
+    if (value === 'usage') void loadUsage()
+  }
   return (
     <Box background="card" border radius="md" padding="md">
-      <Tabs label="积分详情" value={active} onChange={value => {
-        set(section, value)
-        if (value === 'usage') void loadUsage()
-      }}>
-        <Tab value="overview" label="积分概览">
-          {active === 'overview' ? <Overview view={view} /> : null}
-        </Tab>
-        <Tab value="usage" label="消耗明细">
-          {active === 'usage' ? <UsageList /> : null}
-        </Tab>
-      </Tabs>
+      <Stack gap="md">
+        <Toolbar label="积分详情" gap="xs">
+          <SectionTab active={active === 'overview'} label="积分概览" onPress={() => switchTo('overview')} />
+          <SectionTab active={active === 'usage'} label="消耗明细" onPress={() => switchTo('usage')} />
+        </Toolbar>
+        {active === 'overview' ? <Overview view={view} /> : <UsageList />}
+      </Stack>
     </Box>
   )
 }

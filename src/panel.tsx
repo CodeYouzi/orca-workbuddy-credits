@@ -158,10 +158,7 @@ async function runCheckin(): Promise<void> {
     set(status, result.status)
     set(loginState, result.status.login)
     const outcome = result.outcome
-    if (outcome.ok) {
-      const streak = outcome.streakDays != null ? ` · 连续 ${outcome.streakDays} 天` : ''
-      set(notice, { tone: 'success', text: `${outcome.message}${streak}` })
-    } else {
+    if (!outcome.ok) {
       set(notice, { tone: 'warning', text: outcome.message })
     }
   } catch (error) {
@@ -397,8 +394,9 @@ function LoggedInView({ view }: { view: StatusView }) {
   const checkinTone = checkin.todayCheckedIn === true ? 'success' : checkin.todayCheckedIn === false ? 'warning' : 'neutral'
   const checkinLabel = checkin.todayCheckedIn === true ? '今日已签' : checkin.todayCheckedIn === false ? '今日未签' : '签到未知'
   const usedTotal = quota.used ?? (quota.left != null && quota.total != null ? Math.max(0, quota.total - quota.left) : null)
-  const reward = checkin.todayCredit ?? checkin.dailyCredit
-  const rewardLabel = checkin.todayCredit != null ? '今日' : '每日'
+  const hasTodayReward = checkin.todayCheckedIn === true && checkin.todayCredit != null
+  const reward = hasTodayReward ? checkin.todayCredit : checkin.dailyCredit
+  const rewardLabel = hasTodayReward ? '今日' : '每日'
   const planned = checkin.scheduledMinute
   const showPlan = settings.autoCheckin && planned != null && !checkin.todayCheckedIn && !checkin.nextRetryAt
   const autoCheckinText = settings.autoCheckin ? `每日 ${pad2(settings.checkinHour)}:00 后自动签到` : '自动签到已关闭'

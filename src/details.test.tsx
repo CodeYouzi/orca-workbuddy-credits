@@ -108,18 +108,16 @@ test('tabs render overview and usage; account switches evict results', async () 
     'account.status': first,
     'usage.recent': () => [{ model: '记录' + ++calls, time: Date.now(), credit: 1.25 }]
   } }) })
-  const tabs = { label: '积分详情' }
   try {
     assert.equal(calls, 0)
-    assert.equal(view.valueOf(tabs), 'overview')
-    await view.select(tabs, 'usage')
+    await view.press({ text: '消耗明细' })
     assert.ok(view.find({ text: '记录1' }))
-    await view.select(tabs, 'overview')
-    await view.select(tabs, 'usage')
+    await view.press({ text: '积分概览' })
+    await view.press({ text: '消耗明细' })
     assert.equal(calls, 1)
     await view.post('status.changed', { ...first, account: { ...first.account, uid: 'new' } })
     assert.equal(view.find({ text: '记录1' }), null)
-    await view.select(tabs, 'usage')
+    await view.press({ text: '消耗明细' })
     assert.ok(view.find({ text: '记录2' }))
     assert.deepEqual(view.errors, [])
     assert.deepEqual(view.warnings, [])
@@ -136,7 +134,7 @@ test('usage errors remain local to the tab and allow retry', async () => {
     }
   } }) })
   try {
-    await view.select({label:'积分详情'}, 'usage')
+    await view.press({ text: '消耗明细' })
     assert.ok(view.find({ text: '重试' }))
     retry = true
     await view.press({ text: '重试' })

@@ -43,6 +43,7 @@ function loggedInStatus(left: number, checkedIn: boolean): StatusView {
       todayCheckedIn: checkedIn,
       active: true,
       streakDays: 4,
+      todayCredit: 100,
       dailyCredit: 100,
       lastAt: Date.now(),
       lastMessage: checkedIn ? '今日已签到' : null,
@@ -184,6 +185,8 @@ test('logged-in panel shows credits, refreshes, checks in and logs out', async (
   assert.ok(view.find({ text: '已使用 765.5/1500' }))
   assert.ok(view.find({ text: '剩余49%' }))
   assert.ok(view.find({ text: '今日未签' }))
+  assert.ok(view.find({ text: '每日 +100 积分' }))
+  assert.equal(view.find({ text: '今日 +100 积分' }), null)
 
   await view.press({ text: '刷新积分' })
   assert.ok(view.find({ text: /1,300/ }), 'refreshed balance is drawn')
@@ -192,7 +195,8 @@ test('logged-in panel shows credits, refreshes, checks in and logs out', async (
   assert.ok(view.find({ text: '今日已签' }), 'check-in badge flips to checked')
   assert.ok(view.find({ text: /连续 5 天/ }))
   assert.ok(view.find({ text: /1,400/ }), 'post check-in balance is drawn')
-  assert.ok(view.find({ text: /签到成功 \+100 积分/ }))
+  assert.ok(view.find({ text: '今日 +100 积分' }))
+  assert.equal(view.find({ text: /签到成功 \+100 积分/ }), null)
 
   await view.press({ text: '退出登录' })
   assert.ok(view.find({ text: '浏览器登录 WorkBuddy' }), 'logged-out view returns')
